@@ -426,6 +426,41 @@ class TestMemoryDocumentStore(
         self.assert_documents_are_equal(equal_result, docs)
         self.assert_documents_are_equal(in_result, docs)
 
+    def test_comparison_equal_with_none(self, document_store, filterable_docs):
+        # Overrides FilterDocumentsTest: InMemoryDocumentStore equality is type-aware and a missing
+        # metadata key is not the same as explicit None. The shared suite still uses `.get()`, which
+        # would treat absence as None and break this store after the fix for issue 13941.
+        document_store.write_documents(filterable_docs)
+        result = document_store.filter_documents(filters={"field": "meta.number", "operator": "==", "value": None})
+        self.assert_documents_are_equal(
+            result, [d for d in filterable_docs if "number" in d.meta and d.meta["number"] is None]
+        )
+
+    def test_filter_documents_does_not_treat_integer_zero_as_false(self, document_store: InMemoryDocumentStore) -> None:
+        # bool is a subclass of int, so Python's 0 == False would otherwise match both values.
+        docs = [Document(id="zero", content="d0", meta={"v": 0}), Document(id="false", content="d1", meta={"v": False})]
+        document_store.write_documents(docs)
+
+        matched_false = document_store.filter_documents(filters={"field": "meta.v", "operator": "==", "value": False})
+        matched_zero = document_store.filter_documents(filters={"field": "meta.v", "operator": "==", "value": 0})
+
+        self.assert_documents_are_equal(matched_false, [docs[1]])
+        self.assert_documents_are_equal(matched_zero, [docs[0]])
+
+    def test_filter_documents_does_not_treat_missing_meta_key_as_none(
+        self, document_store: InMemoryDocumentStore
+    ) -> None:
+        docs = [
+            Document(id="explicit-none", content="n1", meta={"k": None}),
+            Document(id="missing", content="n2", meta={"other": 1}),
+            Document(id="present", content="n3", meta={"k": "x"}),
+        ]
+        document_store.write_documents(docs)
+
+        result = document_store.filter_documents(filters={"field": "meta.k", "operator": "==", "value": None})
+
+        self.assert_documents_are_equal(result, [docs[0]])
+
     def test_filter_documents_with_strict_datetime_comparison(self) -> None:
         store = InMemoryDocumentStore(strict_datetime_comparison=True)
         document = Document(content="doc", meta={"date": "2025-02-03T12:45:46Z"})

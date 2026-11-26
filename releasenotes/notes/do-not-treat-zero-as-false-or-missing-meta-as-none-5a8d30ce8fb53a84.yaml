@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    Fixed ``InMemoryDocumentStore.filter_documents`` (and ``document_matches_filter``)
+    treating integer ``0`` as equal to ``False``, and treating a missing metadata key
+    as equal to explicit ``None``. Equality is now type-aware for booleans, so ``0``
+    matches ``0`` and ``False`` matches ``False``, but ``0`` no longer matches ``False``.
+    A filter ``{"operator": "==", "value": None}`` matches only documents that store
+    an explicit ``None`` value, not documents where the key is absent.

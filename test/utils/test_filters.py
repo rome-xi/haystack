@@ -60,6 +60,48 @@ document_matches_filter_data = [
         False,
         id="== operator with nested field on non-dict intermediate value",
     ),
+    pytest.param(
+        {"field": "meta.v", "operator": "==", "value": False},
+        Document(meta={"v": 0}),
+        False,
+        id="== operator does not treat integer 0 as False",
+    ),
+    pytest.param(
+        {"field": "meta.v", "operator": "==", "value": 0},
+        Document(meta={"v": False}),
+        False,
+        id="== operator does not treat False as integer 0",
+    ),
+    pytest.param(
+        {"field": "meta.v", "operator": "==", "value": 0},
+        Document(meta={"v": 0}),
+        True,
+        id="== operator with equal integer 0 values",
+    ),
+    pytest.param(
+        {"field": "meta.v", "operator": "==", "value": False},
+        Document(meta={"v": False}),
+        True,
+        id="== operator with equal False values",
+    ),
+    pytest.param(
+        {"field": "meta.k", "operator": "==", "value": None},
+        Document(meta={"k": None}),
+        True,
+        id="== operator with explicit None Document value",
+    ),
+    pytest.param(
+        {"field": "meta.k", "operator": "==", "value": None},
+        Document(meta={"other": 1}),
+        False,
+        id="== operator does not treat missing meta key as None",
+    ),
+    pytest.param(
+        {"field": "meta.k", "operator": "==", "value": None},
+        Document(),
+        False,
+        id="== operator with missing Document value and None filter value",
+    ),
     # != operator params
     pytest.param(
         {"field": "meta.name", "operator": "!=", "value": "test"},
@@ -805,8 +847,7 @@ def test_document_matches_filter_raises_filter_error_for_datetime_and_numeric_va
 
 def test_dotted_field_with_unknown_root_is_treated_as_missing():
     # A dotted field whose root is not a Document attribute must be treated as a missing field
-    # (matching the documented "treat it as None" behavior and non-dotted unknown fields),
-    # not raise AttributeError.
+    # (matching non-dotted unknown fields), not raise AttributeError.
     document = Document(content="test", meta={"name": "test"})
     assert document_matches_filter({"field": "typo.x", "operator": "==", "value": 1}, document) is False
     assert document_matches_filter({"field": "typo.x", "operator": "!=", "value": 1}, document) is True

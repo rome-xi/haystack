@@ -11,6 +11,9 @@ import dateutil.parser
 from haystack.dataclasses import ByteStream, Document
 from haystack.errors import FilterError
 
+# Sentinel for a missing document field, distinct from an explicit None value.
+_MISSING = object()
+
 
 def document_matches_filter(
     filters: dict[str, Any], document: Document | ByteStream, *, strict_datetime_comparison: bool = False
@@ -58,6 +61,9 @@ LOGICAL_OPERATORS = {"NOT": _not, "OR": _or, "AND": _and}
 
 
 def _equal(value: Any, filter_value: Any, strict_datetime_comparison: bool) -> bool:
+    # bool is a subclass of int, so Python's `==` treats 0 as False and 1 as True.
+    if type(value) is bool or type(filter_value) is bool:
+        return value is filter_value
     if value == filter_value:
         return True
     return _dates_are_equal(value=value, filter_value=filter_value, strict=strict_datetime_comparison)
@@ -314,12 +320,12 @@ def _comparison_condition(
         parts = field.split(".")
         # Use a default so that a dotted field whose root is not a Document attribute is treated
         # as missing, consistent with the loop below and with non-dotted unknown fields.
-        document_value = getattr(document, parts[0], None)
+        document_value = getattr(document, parts[0], _MISSING)
         for part in parts[1:]:
             if not isinstance(document_value, dict) or part not in document_value:
                 # If a field is not found (or an intermediate value is not a dict,
-                # e.g. None) we treat it as None
-                document_value = None
+                # e.g. None) we treat it as missing, distinct from an explicit None value.
+                document_value = _MISSING
                 break
             document_value = document_value[part]
     elif field not in [f.name for f in fields(document)]:
@@ -329,7 +335,7 @@ def _comparison_condition(
         #
         # We handle this to avoid breaking compatibility with converted legacy filters.
         # This will be removed as soon as we stop supporting legacy filters.
-        document_value = document.meta.get(field)
+        document_value = document.meta.get(field, _MISSING)
     else:
         document_value = getattr(document, field)
     operator: str = condition["operator"]
@@ -337,6 +343,12 @@ def _comparison_condition(
         msg = f"Unknown comparison operator '{operator}'. Valid operators are: {sorted(COMPARISON_OPERATORS)}"
         raise FilterError(msg)
     filter_value: Any = condition["value"]
+    if document_value is _MISSING:
+        # `==` must not treat a missing key as explicit None. Other operators keep the
+        # historical "missing is None" behavior.
+        if operator == "==":
+            return False
+        document_value = None
     return COMPARISON_OPERATORS[operator](
         filter_value=filter_value, value=document_value, strict_datetime_comparison=strict_datetime_comparison
     )
